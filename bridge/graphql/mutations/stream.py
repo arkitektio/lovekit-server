@@ -9,9 +9,9 @@ subscription). ``publisherConnection`` lets the agent into its own room as its o
 who has the agent in one of their collaborations: a watching connection opens the agent's whole
 room, so it is the agent that has to be shared, not only the stream.
 
-A data stream declares what a frame holds (``format``). A frame is at most ``MAX_FRAME_BYTES``,
-so it is one packet on any carrier. A video stream may declare where its pixels are
-(``videoFormat``).
+A declaration is one of ``video``, ``audio`` or ``data``, each with what its kind needs. A data
+stream declares what a frame holds (``format``), at most ``MAX_FRAME_BYTES``, so it is one
+packet on any carrier. A video stream may declare where its pixels are (``format``).
 """
 
 import logging
@@ -118,7 +118,7 @@ def _stored_format(
 
 
 def _validate(input: inputs.DeclareStreamsInput) -> None:
-    keys = [stream.key for stream in input.streams]
+    keys = [stream.declared.key for stream in input.streams]
     if any(not key.strip() for key in keys):
         raise ValueError("Every stream needs a key")
     duplicates = sorted({key for key in keys if keys.count(key) > 1})
@@ -127,21 +127,46 @@ def _validate(input: inputs.DeclareStreamsInput) -> None:
             f"Each stream is declared once; declared more than once: {', '.join(duplicates)}"
         )
     for stream in input.streams:
-        if stream.video_format is not None:
-            if stream.kind != enums.StreamKind.VIDEO:
-                raise ValueError(
-                    f"{stream.key}: only a video stream has a video format"
-                )
-            _validate_video_format(stream.key, stream.video_format)
-        if stream.kind != enums.StreamKind.DATA:
-            if stream.format is not None:
-                raise ValueError(f"{stream.key}: only a data stream has a format")
-        elif stream.format is None:
-            raise ValueError(
-                f"{stream.key}: a data stream says what a frame holds (format)"
+        declared = stream.declared
+        if isinstance(declared, inputs.DataStreamInput):
+            _validate_format(declared.key, declared.format)
+            _positive(declared.key, max_rate=declared.max_rate)
+        elif isinstance(declared, inputs.VideoStreamInput):
+            if declared.format is not None:
+                _validate_video_format(declared.key, declared.format)
+            _positive(
+                declared.key,
+                max_framerate=declared.max_framerate,
+                max_bitrate=declared.max_bitrate,
             )
         else:
-            _validate_format(stream.key, stream.format)
+            _positive(
+                declared.key,
+                sample_rate=declared.sample_rate,
+                channels=declared.channels,
+            )
+
+
+def _positive(key: str, **settings: float) -> None:
+    for name, value in settings.items():
+        if value <= 0:
+            raise ValueError(f"{key}: {name} is more than zero, not {value}")
+
+
+def _settings(
+    declared: inputs.VideoStreamInput
+    | inputs.AudioStreamInput
+    | inputs.DataStreamInput,
+) -> dict[str, float]:
+    """How the publisher sends a stream, as its row keeps it."""
+    if isinstance(declared, inputs.VideoStreamInput):
+        return {
+            "max_framerate": declared.max_framerate,
+            "max_bitrate": declared.max_bitrate,
+        }
+    if isinstance(declared, inputs.AudioStreamInput):
+        return {"sample_rate": declared.sample_rate, "channels": declared.channels}
+    return {"max_rate": declared.max_rate}
 
 
 @sync_to_async
@@ -160,13 +185,19 @@ def _declare(
         existing = {stream.key: stream for stream in agent.streams.all()}
 
         signals: list[StreamSignal] = []
-        for declared in input.streams:
+        for stream_input in input.streams:
+            declared = stream_input.declared
             fields = {
                 "title": declared.title or declared.key,
-                "kind": declared.kind.value,
+                "kind": stream_input.kind.value,
                 "description": declared.description,
-                "format": _stored_format(declared.format),
-                "video_format": _stored_format(declared.video_format),
+                "format": _stored_format(declared.format)
+                if isinstance(declared, inputs.DataStreamInput)
+                else None,
+                "video_format": _stored_format(declared.format)
+                if isinstance(declared, inputs.VideoStreamInput)
+                else None,
+                "settings": _settings(declared),
             }
             stream = existing.pop(declared.key, None)
             if stream is None:
@@ -207,7 +238,7 @@ async def declare_streams(
             len(input.streams),
             len(signals),
         )
-    order = {declared.key: index for index, declared in enumerate(input.streams)}
+    order = {stream.declared.key: index for index, stream in enumerate(input.streams)}
     streams = [
         stream
         async for stream in models.Stream.objects.filter(agent=agent).select_related(

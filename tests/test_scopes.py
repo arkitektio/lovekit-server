@@ -10,7 +10,7 @@ from strawberry.types import ExecutionResult
 
 from lovekit_server.schema import schema
 
-DECLARE = 'mutation { declareStreams(input: {streams: [{key: "camera"}]}) { id key } }'
+DECLARE = 'mutation { declareStreams(input: {streams: [{video: {key: "camera"}}]}) { id key } }'
 STREAMS = "query { streams { id } }"
 
 

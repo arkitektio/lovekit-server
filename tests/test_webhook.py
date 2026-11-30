@@ -261,7 +261,15 @@ async def test_an_agents_tracks_make_its_streams_live_and_offline(
     aexecute: AExecute, authenticated_context: HttpContext, subscribe: Subscribe
 ) -> None:
     res = await aexecute(
-        DECLARE, {"input": {"streams": [{"key": "camera"}, {"key": "detector"}]}}
+        DECLARE,
+        {
+            "input": {
+                "streams": [
+                    {"video": {"key": "camera"}},
+                    {"video": {"key": "detector"}},
+                ]
+            }
+        },
     )
     assert not res.errors, res.errors
     assert res.data is not None

@@ -26,7 +26,7 @@ mutation ($input: DeclareStreamsInput!) { declareStreams(input: $input) { id key
 """
 
 
-async def _declare(aexecute: AExecute, streams: list[dict[str, str]]) -> dict[str, str]:
+async def _declare(aexecute: AExecute, streams: list[dict]) -> dict[str, str]:
     res = await aexecute(DECLARE, {"input": {"streams": streams}})
     assert not res.errors, res.errors
     assert res.data is not None
@@ -86,17 +86,21 @@ async def test_a_declaration_is_announced_as_it_changes(
 ) -> None:
     layer, channel = await _listen(authenticated_context.request.organization)
 
-    ids = await _declare(aexecute, [{"key": "camera"}, {"key": "overview"}])
+    ids = await _declare(
+        aexecute, [{"video": {"key": "camera"}}, {"video": {"key": "overview"}}]
+    )
     assert await _heard(layer, channel) == [
         StreamSignal(create=int(ids["camera"])),
         StreamSignal(create=int(ids["overview"])),
     ]
 
     # A restart that declares the same: nothing to tell.
-    await _declare(aexecute, [{"key": "camera"}, {"key": "overview"}])
+    await _declare(
+        aexecute, [{"video": {"key": "camera"}}, {"video": {"key": "overview"}}]
+    )
     assert await _heard(layer, channel) == []
 
-    await _declare(aexecute, [{"key": "camera", "title": "Main camera"}])
+    await _declare(aexecute, [{"video": {"key": "camera", "title": "Main camera"}}])
     assert await _heard(layer, channel) == [
         StreamSignal(update=int(ids["camera"])),
         StreamSignal(delete=int(ids["overview"])),
@@ -108,7 +112,7 @@ async def test_the_subscription_yields_only_its_organizations_streams(
 ) -> None:
     from tests.conftest import _make_context
 
-    ids = await _declare(aexecute, [{"key": "camera"}])
+    ids = await _declare(aexecute, [{"video": {"key": "camera"}}])
     camera = int(ids["camera"])
 
     signals = [
@@ -151,7 +155,7 @@ async def test_an_open_app_hears_a_new_stream_over_its_websocket(
         # Let the subscription join its group before the agent declares.
         await asyncio.sleep(0.3)
 
-        await _declare(aexecute, [{"key": "camera", "title": "Main camera"}])
+        await _declare(aexecute, [{"video": {"key": "camera", "title": "Main camera"}}])
 
         message = await listening
         assert message["payload"]["data"]["streams"]["create"] == {

@@ -70,28 +70,90 @@ class VideoFormatInput:
     )
 
 
-@strawberry.input(description="One stream an agent offers")
-class StreamDeclarationInput:
+@strawberry.input(description="A video stream an agent offers: a camera, a detector")
+class VideoStreamInput:
     key: str = strawberry.field(
-        description="The agent's own name for the stream, the same on every start; its LiveKit track is published under this name"
+        description="The agent's own name for the stream, the same on every start; its track is published under this name"
     )
     title: str | None = strawberry.field(
         default=None, description="What the stream is called; the key when not given"
     )
-    kind: enums.StreamKind = strawberry.field(
-        default=enums.StreamKind.VIDEO, description="Whether it is video, audio or data"
+    description: str | None = strawberry.field(
+        default=None, description="What the stream shows"
+    )
+    format: VideoFormatInput | None = strawberry.field(
+        default=None, description="Where a frame's pixels are"
+    )
+    max_framerate: float = strawberry.field(
+        default=15.0, description="The most frames a second the publisher sends"
+    )
+    max_bitrate: int = strawberry.field(
+        default=3_000_000, description="The most bits a second the publisher sends"
+    )
+
+
+@strawberry.input(description="An audio stream an agent offers: a microphone")
+class AudioStreamInput:
+    key: str = strawberry.field(
+        description="The agent's own name for the stream, the same on every start; its track is published under this name"
+    )
+    title: str | None = strawberry.field(
+        default=None, description="What the stream is called; the key when not given"
+    )
+    description: str | None = strawberry.field(
+        default=None, description="What the stream carries"
+    )
+    sample_rate: int = strawberry.field(
+        default=48_000, description="Samples a second, per channel"
+    )
+    channels: int = strawberry.field(default=1, description="The number of channels")
+
+
+@strawberry.input(
+    description="A data stream an agent offers: a spectrum, a trace, a small profile"
+)
+class DataStreamInput:
+    key: str = strawberry.field(
+        description="The agent's own name for the stream, the same on every start; its track is published under this name"
+    )
+    format: DataFormatInput = strawberry.field(description="What a frame holds")
+    title: str | None = strawberry.field(
+        default=None, description="What the stream is called; the key when not given"
     )
     description: str | None = strawberry.field(
         default=None, description="What the stream shows"
     )
-    format: DataFormatInput | None = strawberry.field(
-        default=None,
-        description="What a frame holds: needed for a data stream, refused for any other",
+    max_rate: float = strawberry.field(
+        default=30.0,
+        description="The most frames a second the publisher sends; a newer frame replaces a waiting one",
     )
-    video_format: VideoFormatInput | None = strawberry.field(
-        default=None,
-        description="Where a frame's pixels are: optional for a video stream, refused for any other",
-    )
+
+
+@strawberry.input(
+    one_of=True, description="One stream an agent offers: exactly one of its kinds"
+)
+class StreamDeclarationInput:
+    video: VideoStreamInput | None = strawberry.UNSET
+    audio: AudioStreamInput | None = strawberry.UNSET
+    data: DataStreamInput | None = strawberry.UNSET
+
+    @property
+    def declared(self) -> "VideoStreamInput | AudioStreamInput | DataStreamInput":
+        """The one kind given (the schema refuses none or several)."""
+        return next(
+            value
+            for value in (self.video, self.audio, self.data)
+            if value is not None and value is not strawberry.UNSET
+        )
+
+    @property
+    def kind(self) -> enums.StreamKind:
+        declared = self.declared
+        if isinstance(declared, VideoStreamInput):
+            return enums.StreamKind.VIDEO
+        if isinstance(declared, AudioStreamInput):
+            return enums.StreamKind.AUDIO
+        return enums.StreamKind.DATA
 
 
 @strawberry.input(description="Every stream an agent offers")

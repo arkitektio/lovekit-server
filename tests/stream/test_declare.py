@@ -28,15 +28,20 @@ mutation ($input: DeclareStreamsInput!) {
 }
 """
 
+
+def _video(key: str, **fields: object) -> dict:
+    return {"video": {"key": key, **fields}}
+
+
 CAMERAS = [
-    {"key": "camera", "title": "Main camera"},
-    {"key": "overview", "title": "Overview", "description": "The whole stage"},
+    _video("camera", title="Main camera"),
+    _video("overview", title="Overview", description="The whole stage"),
 ]
 
 
 async def _declare(
     aexecute: AExecute,
-    streams: list[dict[str, str]],
+    streams: list[dict],
     context: HttpContext | None = None,
 ) -> list[dict]:
     res = await aexecute(DECLARE, {"input": {"streams": streams}}, context=context)
@@ -87,7 +92,7 @@ async def test_an_agent_declares_its_streams(aexecute: AExecute) -> None:
 
 
 async def test_a_title_defaults_to_the_key(aexecute: AExecute) -> None:
-    [stream] = await _declare(aexecute, [{"key": "microscope", "kind": "AUDIO"}])
+    [stream] = await _declare(aexecute, [{"audio": {"key": "microscope"}}])
     assert (stream["title"], stream["kind"]) == ("microscope", "AUDIO")
 
 
@@ -109,8 +114,8 @@ async def test_a_restart_with_the_same_streams_writes_nothing(
 async def test_what_changed_is_saved_and_nothing_else(aexecute: AExecute) -> None:
     first = await _declare(aexecute, CAMERAS)
     changed = [
-        {"key": "camera", "title": "Main camera"},
-        {"key": "overview", "title": "The stage", "description": "The whole stage"},
+        _video("camera", title="Main camera"),
+        _video("overview", title="The stage", description="The whole stage"),
     ]
     with _Writes() as writes:
         again = await _declare(aexecute, changed)
@@ -122,7 +127,7 @@ async def test_a_stream_left_out_is_removed(aexecute: AExecute) -> None:
     first = await _declare(aexecute, CAMERAS)
     with _Writes() as writes:
         again = await _declare(
-            aexecute, [{"key": "camera", "title": "Main camera"}, {"key": "detector"}]
+            aexecute, [_video("camera", title="Main camera"), _video("detector")]
         )
     assert [s["key"] for s in again] == ["camera", "detector"]
     assert ("deleted", int(first[1]["id"])) in writes.seen
@@ -139,14 +144,15 @@ async def test_declaring_nothing_removes_every_stream(aexecute: AExecute) -> Non
 
 async def test_a_key_is_declared_once(aexecute: AExecute) -> None:
     res = await aexecute(
-        DECLARE, {"input": {"streams": [{"key": "camera"}, {"key": "camera"}]}}
+        DECLARE,
+        {"input": {"streams": [_video("camera"), {"audio": {"key": "camera"}}]}},
     )
     assert res.errors and "camera" in res.errors[0].message
     assert await Stream.objects.acount() == 0
 
 
 async def test_a_stream_needs_a_key(aexecute: AExecute) -> None:
-    res = await aexecute(DECLARE, {"input": {"streams": [{"key": " "}]}})
+    res = await aexecute(DECLARE, {"input": {"streams": [_video(" ")]}})
     assert res.errors
 
 
@@ -164,7 +170,7 @@ async def test_another_user_of_the_same_app_is_another_agent(
     aexecute: AExecute, other_user_context: HttpContext
 ) -> None:
     mine = await _declare(aexecute, CAMERAS)
-    theirs = await _declare(aexecute, [{"key": "camera"}], context=other_user_context)
+    theirs = await _declare(aexecute, [_video("camera")], context=other_user_context)
     assert mine[0]["agent"]["id"] != theirs[0]["agent"]["id"]
     assert await Stream.objects.filter(agent_id=mine[0]["agent"]["id"]).acount() == 2
 
@@ -206,19 +212,21 @@ async def test_two_processes_declaring_at_once_make_one_agent(
     )() == ["camera", "overview"]
 
 
-SPECTRUM = {
-    "key": "spectrum",
-    "kind": "DATA",
-    "format": {
-        "dtype": "float16",
-        "shape": [512],
-        "axes": [{"name": "wavelength", "type": "SPECTRUM"}],
-        "calibration": [
-            {"axis": "wavelength", "unit": "nm", "scale": 0.78, "offset": 400.0}
-        ],
-        "unit": "counts",
-    },
+FORMAT = {
+    "dtype": "float16",
+    "shape": [512],
+    "axes": [{"name": "wavelength", "type": "SPECTRUM"}],
+    "calibration": [
+        {"axis": "wavelength", "unit": "nm", "scale": 0.78, "offset": 400.0}
+    ],
+    "unit": "counts",
 }
+SPECTRUM = {"data": {"key": "spectrum", "format": FORMAT}}
+
+
+def _spectrum(**format: object) -> dict:
+    return {"data": {"key": "spectrum", "format": {**FORMAT, **format}}}
+
 
 DECLARE_DATA = """
 mutation ($input: DeclareStreamsInput!) {
@@ -235,39 +243,36 @@ async def test_a_data_stream_keeps_its_format_and_a_changed_one_is_written(
     assert res.data is not None
     [stream] = res.data["declareStreams"]
     assert stream["kind"] == "DATA"
-    assert stream["format"] == {**SPECTRUM["format"], "reference": None}
+    assert stream["format"] == {**FORMAT, "reference": None}
 
     with _Writes() as writes:
         await aexecute(DECLARE_DATA, {"input": {"streams": [SPECTRUM]}})
         assert writes.seen == []
-        wider = {**SPECTRUM, "format": {**SPECTRUM["format"], "shape": [256]}}
-        await aexecute(DECLARE_DATA, {"input": {"streams": [wider]}})
+        await aexecute(DECLARE_DATA, {"input": {"streams": [_spectrum(shape=[256])]}})
         assert writes.seen == [("updated", int(stream["id"]))]
 
 
 async def test_a_frame_of_more_than_a_packet_is_refused(aexecute: AExecute) -> None:
-    large = {**SPECTRUM, "format": {**SPECTRUM["format"], "dtype": "float32"}}
-    res = await aexecute(DECLARE_DATA, {"input": {"streams": [large]}})
+    res = await aexecute(
+        DECLARE_DATA, {"input": {"streams": [_spectrum(dtype="float32")]}}
+    )
     assert res.errors and "2048 bytes" in res.errors[0].message
     assert await Stream.objects.acount() == 0
 
 
-CAMERA = {
-    "key": "camera",
-    "kind": "VIDEO",
-    "videoFormat": {
-        "axes": [
-            {"name": "y", "type": "SPACE"},
-            {"name": "x", "type": "SPACE"},
-            {"name": "c", "type": "CHANNEL"},
-        ],
-        "calibration": [
-            {"axis": "y", "unit": "µm", "scale": 0.65, "offset": 0.0},
-            {"axis": "x", "unit": "µm", "scale": 0.65, "offset": 0.0},
-        ],
-        "reference": "stage",
-    },
+PIXELS = {
+    "axes": [
+        {"name": "y", "type": "SPACE"},
+        {"name": "x", "type": "SPACE"},
+        {"name": "c", "type": "CHANNEL"},
+    ],
+    "calibration": [
+        {"axis": "y", "unit": "µm", "scale": 0.65, "offset": 0.0},
+        {"axis": "x", "unit": "µm", "scale": 0.65, "offset": 0.0},
+    ],
+    "reference": "stage",
 }
+CAMERA = _video("camera", format=PIXELS)
 
 DECLARE_VIDEO = """
 mutation ($input: DeclareStreamsInput!) {
@@ -278,30 +283,52 @@ mutation ($input: DeclareStreamsInput!) {
 
 async def test_a_video_stream_says_where_its_pixels_are(aexecute: AExecute) -> None:
     res = await aexecute(
-        DECLARE_VIDEO, {"input": {"streams": [CAMERA, {"key": "plain"}]}}
+        DECLARE_VIDEO, {"input": {"streams": [CAMERA, _video("plain")]}}
     )
     assert not res.errors, res.errors
     assert res.data is not None
     camera, plain = res.data["declareStreams"]
     assert camera["format"] is None
-    assert camera["videoFormat"] == {**CAMERA["videoFormat"], "shape": None}
+    assert camera["videoFormat"] == {**PIXELS, "shape": None}
     assert plain["videoFormat"] is None
 
 
-async def test_a_video_format_is_refused_off_video_and_checked(
-    aexecute: AExecute,
-) -> None:
-    on_data = {**SPECTRUM, "videoFormat": CAMERA["videoFormat"]}
-    res = await aexecute(DECLARE_VIDEO, {"input": {"streams": [on_data]}})
-    assert res.errors and "only a video stream" in res.errors[0].message
-
-    stray = {
-        **CAMERA,
-        "videoFormat": {
-            **CAMERA["videoFormat"],
-            "calibration": [{"axis": "z", "unit": "µm"}],
-        },
-    }
+async def test_a_video_format_is_checked(aexecute: AExecute) -> None:
+    stray = _video(
+        "camera", format={**PIXELS, "calibration": [{"axis": "z", "unit": "µm"}]}
+    )
     res = await aexecute(DECLARE_VIDEO, {"input": {"streams": [stray]}})
     assert res.errors and "no axis of the format: z" in res.errors[0].message
     assert await Stream.objects.acount() == 0
+
+
+async def test_a_declaration_is_exactly_one_kind(aexecute: AExecute) -> None:
+    both = {"video": {"key": "camera"}, "audio": {"key": "camera"}}
+    for declaration in (both, {}):
+        res = await aexecute(DECLARE, {"input": {"streams": [declaration]}})
+        assert res.errors and "exactly one" in res.errors[0].message.lower()
+    assert await Stream.objects.acount() == 0
+
+
+async def test_how_a_stream_is_sent_is_kept_with_it(aexecute: AExecute) -> None:
+    await _declare(
+        aexecute,
+        [
+            _video("camera", maxFramerate=10),
+            {"audio": {"key": "microphone", "channels": 2}},
+            SPECTRUM,
+        ],
+    )
+    settings = {
+        key: value async for key, value in Stream.objects.values_list("key", "settings")
+    }
+    assert settings == {
+        "camera": {"max_framerate": 10.0, "max_bitrate": 3_000_000},
+        "microphone": {"sample_rate": 48_000, "channels": 2},
+        "spectrum": {"max_rate": 30.0},
+    }
+
+    res = await aexecute(
+        DECLARE, {"input": {"streams": [_video("camera", maxFramerate=0)]}}
+    )
+    assert res.errors and "max_framerate is more than zero" in res.errors[0].message

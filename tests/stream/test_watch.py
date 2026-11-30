@@ -39,7 +39,9 @@ def _claims(token: str) -> Claims:
 
 
 async def _stream(aexecute: AExecute) -> dict:
-    res = await aexecute(DECLARE, {"input": {"streams": [{"key": "camera"}]}})
+    res = await aexecute(
+        DECLARE, {"input": {"streams": [{"video": {"key": "camera"}}]}}
+    )
     assert not res.errors, res.errors
     assert res.data is not None
     return res.data["declareStreams"][0]

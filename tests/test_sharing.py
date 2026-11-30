@@ -43,7 +43,9 @@ async def _run(ctx: HttpContext, query: str, **variables: object) -> ExecutionRe
 
 async def _declare(ctx: HttpContext, *keys: str) -> dict[str, dict]:
     """The caller's agent offers exactly these streams; each by key, with its agent."""
-    res = await _run(ctx, DECLARE, input={"streams": [{"key": key} for key in keys]})
+    res = await _run(
+        ctx, DECLARE, input={"streams": [{"video": {"key": key}} for key in keys]}
+    )
     assert not res.errors, res.errors
     assert res.data is not None
     return {stream["key"]: stream for stream in res.data["declareStreams"]}
@@ -260,7 +262,7 @@ async def test_a_guest_publishes_nothing_joins_no_call_and_hears_nothing(
     ctx = guest({key: ["admin", "editor"]})
 
     for document, variables in [
-        (DECLARE, {"input": {"streams": [{"key": "mine"}]}}),
+        (DECLARE, {"input": {"streams": [{"video": {"key": "mine"}}]}}),
         ("mutation { publisherConnection { credential } }", {}),
         (
             ENSURE_CALL,

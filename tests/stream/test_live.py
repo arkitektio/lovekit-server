@@ -52,7 +52,9 @@ async def _declare(
     aexecute: AExecute, keys: list[str], context: HttpContext | None = None
 ) -> list[dict]:
     res = await aexecute(
-        DECLARE, {"input": {"streams": [{"key": key} for key in keys]}}, context=context
+        DECLARE,
+        {"input": {"streams": [{"video": {"key": key}} for key in keys]}},
+        context=context,
     )
     assert not res.errors, res.errors
     assert res.data is not None
@@ -171,13 +173,14 @@ async def test_a_data_stream_is_live_while_its_data_track_is_published(
     aexecute: AExecute,
 ) -> None:
     spectrum = {
-        "key": "spectrum",
-        "kind": "DATA",
-        "format": {
-            "dtype": "uint8",
-            "shape": [16],
-            "axes": [{"name": "bin", "type": "INDEX"}],
-        },
+        "data": {
+            "key": "spectrum",
+            "format": {
+                "dtype": "uint8",
+                "shape": [16],
+                "axes": [{"name": "bin", "type": "INDEX"}],
+            },
+        }
     }
     res = await aexecute(DECLARE, {"input": {"streams": [spectrum]}})
     assert not res.errors, res.errors

@@ -110,7 +110,10 @@ async def test_a_declaration_is_signalled_once_and_a_restart_not_at_all(
         DECLARE,
         {
             "input": {
-                "streams": [{"key": "camera"}, {"key": "microphone", "kind": "AUDIO"}]
+                "streams": [
+                    {"video": {"key": "camera"}},
+                    {"audio": {"key": "microphone"}},
+                ]
             }
         },
     )
@@ -145,7 +148,10 @@ async def test_a_declaration_is_signalled_once_and_a_restart_not_at_all(
         DECLARE,
         {
             "input": {
-                "streams": [{"key": "camera"}, {"key": "microphone", "kind": "AUDIO"}]
+                "streams": [
+                    {"video": {"key": "camera"}},
+                    {"audio": {"key": "microphone"}},
+                ]
             }
         },
     )
@@ -153,7 +159,9 @@ async def test_a_declaration_is_signalled_once_and_a_restart_not_at_all(
     assert await intake.settled() == []
 
     # It stops offering the microphone.
-    res = await aexecute(DECLARE, {"input": {"streams": [{"key": "camera"}]}})
+    res = await aexecute(
+        DECLARE, {"input": {"streams": [{"video": {"key": "camera"}}]}}
+    )
     assert not res.errors, res.errors
     assert [
         (r["json"]["kind"], r["json"]["object"]) for r in await intake.settled()

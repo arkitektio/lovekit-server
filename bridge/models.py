@@ -94,6 +94,11 @@ class Stream(Described):
         blank=True,
         help_text="Where a video frame's pixels are (axes, shape, calibration, reference); null when not declared",
     )
+    settings = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="How the publisher sends it: max_framerate and max_bitrate, sample_rate and channels, or max_rate",
+    )
     created_at = models.DateTimeField(
         auto_now_add=True, help_text="When the agent first declared this stream"
     )

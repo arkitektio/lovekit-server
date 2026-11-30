@@ -65,7 +65,7 @@ async def _member(query: str, token: str = "test", **variables: object) -> dict:
 async def _declare(token: str, *keys: str) -> str:
     """The agent of ``token``'s app offers exactly these streams; its id."""
     declared = await _member(
-        DECLARE, token, input={"streams": [{"key": key} for key in keys]}
+        DECLARE, token, input={"streams": [{"video": {"key": key}} for key in keys]}
     )
     return declared["declareStreams"][0]["agent"]["id"]
 
